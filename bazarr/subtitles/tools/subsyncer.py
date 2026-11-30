@@ -6,6 +6,7 @@ import os
 from ffsubsync.ffsubsync import run, make_parser
 from ffsubsync import ProgressInfo
 
+from subtitles.tools import lapse
 from utilities.binaries import get_binary
 from radarr.history import history_log_movie
 from sonarr.history import history_log
@@ -109,7 +110,7 @@ class SubSyncer:
     def sync(self, video_path, srt_path, srt_lang, hi, forced,
              max_offset_seconds, no_fix_framerate, gss, reference=None, sonarr_series_id=None, sonarr_episode_id=None,
              radarr_id=None, job_id=None, force_sync=False, quality_min_score=None, quality_max_offset_seconds=None,
-             quality_max_framerate_deviation=None):
+             quality_max_framerate_deviation=None, lapse_options=None):
         self.reference = video_path
         self.srtin = srt_path
         self.sync_result = None
@@ -123,6 +124,10 @@ class SubSyncer:
         self.srtout = f'{os.path.splitext(self.srtin)[0]}.synced{extension}'
         self.args = None
         self.job_id = job_id
+
+        if settings.subsync.engine == 'lapse':
+            return self._sync_lapse(video_path, reference, srt_lang, hi, forced, lapse_options or {},
+                                    sonarr_series_id, sonarr_episode_id, radarr_id)
 
         ffprobe_exe = get_binary('ffprobe')
         if not ffprobe_exe:
@@ -217,37 +222,67 @@ class SubSyncer:
             if settings.subsync.debug:
                 return result
             if os.path.isfile(self.srtout):
-                if not settings.subsync.debug:
-                    os.remove(self.srtin)
-                    os.rename(self.srtout, self.srtin)
-
-                    offset_seconds = result['offset_seconds'] or 0
-                    framerate_scale_factor = result['framerate_scale_factor'] or 0
-                    message = (f"{language_from_alpha2(srt_lang)} subtitles synchronization ended with an offset of "
-                               f"{offset_seconds} seconds and a framerate scale factor of "
-                               f"{f'{framerate_scale_factor:.2f}'}.")
-
-                    if sonarr_series_id:
-                        prr = path_mappings.path_replace_reverse
-                    else:
-                        prr = path_mappings.path_replace_reverse_movie
-
-                    result = ProcessSubtitlesResult(message=message,
-                                                    reversed_path=prr(self.reference),
-                                                    downloaded_language_code2=srt_lang,
-                                                    downloaded_provider=None,
-                                                    score=None,
-                                                    forced=forced,
-                                                    subtitle_id=None,
-                                                    reversed_subtitles_path=prr(self.srtin),
-                                                    hearing_impaired=hi)
-
-                    if sonarr_episode_id:
-                        history_log(action=5, sonarr_series_id=sonarr_series_id, sonarr_episode_id=sonarr_episode_id,
-                                    result=result)
-                    else:
-                        history_log_movie(action=5, radarr_id=radarr_id, result=result)
+                offset_seconds = result['offset_seconds'] or 0
+                framerate_scale_factor = result['framerate_scale_factor'] or 0
+                message = (f"{language_from_alpha2(srt_lang)} subtitles synchronization ended with an offset of "
+                           f"{offset_seconds} seconds and a framerate scale factor of "
+                           f"{f'{framerate_scale_factor:.2f}'}.")
+                result = self._finish(message, srt_lang, hi, forced, sonarr_series_id, sonarr_episode_id, radarr_id)
             else:
                 logging.error(f'BAZARR unable to sync subtitles: {self.srtin}')
 
             return result
+
+    def _sync_lapse(self, video_path, reference, srt_lang, hi, forced, options, sonarr_series_id,
+                    sonarr_episode_id, radarr_id):
+        """Sync with LAPSE. Raises RuntimeError with LAPSE's reason when it wrote nothing, so the job shows it."""
+        lapse_bin = lapse.find_binary(settings.subsync.lapse_path)
+        if not lapse_bin:
+            raise RuntimeError(f'LAPSE not found (subsync.lapse_path={settings.subsync.lapse_path!r}, '
+                               f'and no `lapse` on PATH)')
+        if reference and reference != video_path and os.path.isfile(reference):
+            self.reference = reference
+        cmd = lapse.build_command(lapse_bin, video_path, self.srtin, self.srtout, reference=reference,
+                                  mode=options.get('mode') or 'auto', penalty=options.get('penalty') or 0,
+                                  confidence=options.get('confidence') or 0, snap=bool(options.get('snap')),
+                                  force=bool(options.get('force')))
+        logging.debug(f'BAZARR LAPSE command: {cmd}')
+        if os.path.isfile(self.srtout):
+            os.remove(self.srtout)
+        report = lapse.run(cmd, on_progress=lambda pct: jobs_queue.update_job_progress(
+            job_id=self.job_id, progress_value=pct, progress_max=100))
+        self.sync_result = report
+        logging.info(f'BAZARR LAPSE {self.srtin}: {report}')
+        if not os.path.isfile(self.srtout):
+            raise RuntimeError(f'LAPSE reported success but wrote no file: {self.srtout}')
+        message = f"{language_from_alpha2(srt_lang)} subtitles synchronized with LAPSE: {lapse.describe(report)}."
+        return self._finish(message, srt_lang, hi, forced, sonarr_series_id, sonarr_episode_id, radarr_id)
+
+    def _finish(self, message, srt_lang, hi, forced, sonarr_series_id, sonarr_episode_id, radarr_id):
+        """Swap the synced file in over the original and log it to history (unless subsync debug is on)."""
+        if settings.subsync.debug:
+            return self.sync_result
+        os.remove(self.srtin)
+        os.rename(self.srtout, self.srtin)
+
+        if sonarr_series_id:
+            prr = path_mappings.path_replace_reverse
+        else:
+            prr = path_mappings.path_replace_reverse_movie
+
+        result = ProcessSubtitlesResult(message=message,
+                                        reversed_path=prr(self.reference),
+                                        downloaded_language_code2=srt_lang,
+                                        downloaded_provider=None,
+                                        score=None,
+                                        forced=forced,
+                                        subtitle_id=None,
+                                        reversed_subtitles_path=prr(self.srtin),
+                                        hearing_impaired=hi)
+
+        if sonarr_episode_id:
+            history_log(action=5, sonarr_series_id=sonarr_series_id, sonarr_episode_id=sonarr_episode_id,
+                        result=result)
+        else:
+            history_log_movie(action=5, radarr_id=radarr_id, result=result)
+        return result

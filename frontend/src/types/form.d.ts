@@ -53,6 +53,11 @@ declare namespace FormType {
     qualityMinScore?: string;
     qualityMaxOffsetSeconds?: string;
     qualityMaxFramerateDev?: string;
+    lapseMode?: string;
+    lapsePenalty?: number;
+    lapseConfidence?: number;
+    lapseSnap?: PythonBoolean;
+    lapseForce?: PythonBoolean;
   }
 
   interface DownloadSeries {

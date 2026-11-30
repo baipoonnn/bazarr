@@ -136,6 +136,12 @@ declare namespace Settings {
     quality_min_score: number;
     quality_max_offset_seconds: number;
     quality_max_framerate_deviation: number;
+    engine: "ffsubsync" | "lapse";
+    lapse_path: string;
+    lapse_mode: "auto" | "nosplit" | "ols" | "split";
+    lapse_penalty: number;
+    lapse_confidence: number;
+    lapse_snap: boolean;
   }
 
   interface Analytic {

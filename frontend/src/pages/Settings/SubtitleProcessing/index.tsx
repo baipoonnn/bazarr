@@ -6,6 +6,7 @@ import {
   Layout,
   Message,
   MultiSelector,
+  Number,
   Section,
   Selector,
   Slider,
@@ -18,10 +19,12 @@ import {
 import {
   colorOptions,
   forceAudioOption,
+  lapseModeOptions,
   providerOptions,
   qualityMaxFramerateDeviationOptions,
   qualityMaxOffsetSecondsOptions,
   qualityMinScoreOptions,
+  syncEngineOptions,
   syncMaxOffsetSecondsOptions,
 } from "./options";
 
@@ -258,6 +261,60 @@ const SettingsSubtitleProcessingView: FunctionComponent = () => {
         defaultCollapsed
         summary="Automatic subtitle timing alignment"
       >
+        <Selector
+          label="Sync Engine"
+          options={syncEngineOptions}
+          settingKey="settings-subsync-engine"
+        ></Selector>
+        <Message>
+          Used by manual Sync and by automatic synchronization. LAPSE handles
+          subtitles made for a different cut of the video, where the offset
+          changes part way through. FFsubsync can only shift and stretch the
+          whole file.
+        </Message>
+        <CollapseBox
+          settingKey="settings-subsync-engine"
+          on={(k) => (k ?? "lapse") === "lapse"}
+        >
+          <Text
+            label="LAPSE Binary Path"
+            placeholder="lapse (searched on PATH)"
+            settingKey="settings-subsync-lapse_path"
+          ></Text>
+          <Message>
+            Full path to the lapse executable. Leave empty to use lapse from
+            PATH.
+          </Message>
+          <Selector
+            label="Default LAPSE Mode"
+            options={lapseModeOptions}
+            settingKey="settings-subsync-lapse_mode"
+          ></Selector>
+          <Number
+            label="Default Split Penalty"
+            placeholder="0 = LAPSE picks one from the file size"
+            min={0}
+            max={100}
+            settingKey="settings-subsync-lapse_penalty"
+          ></Number>
+          <Message>Only used in split mode. Higher means fewer cuts.</Message>
+          <Number
+            label="Default Confidence"
+            placeholder="0 = LAPSE default (8)"
+            min={0}
+            max={100}
+            settingKey="settings-subsync-lapse_confidence"
+          ></Number>
+          <Message>
+            How far the answer must stand out (sigma) before the subtitle is
+            replaced. When LAPSE is less sure, the subtitle is left alone and
+            the job says why.
+          </Message>
+          <Check
+            label="Snap To Picture Cuts"
+            settingKey="settings-subsync-lapse_snap"
+          ></Check>
+        </CollapseBox>
         <Check
           label="Enable Automatic Subtitles Audio Synchronization"
           settingKey="settings-subsync-use_subsync"

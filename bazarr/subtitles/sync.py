@@ -27,7 +27,12 @@ def sync_subtitles(video_path,
                    callback=None,
                    quality_min_score=None,
                    quality_max_offset_seconds=None,
-                   quality_max_framerate_deviation=None):
+                   quality_max_framerate_deviation=None,
+                   lapse_mode=None,
+                   lapse_penalty=None,
+                   lapse_confidence=None,
+                   lapse_snap=None,
+                   lapse_force=False):
     if not settings.subsync.use_subsync and not force_sync:
         logging.debug('BAZARR automatic syncing is disabled in settings. Skipping sync routine.')
         return False
@@ -63,6 +68,14 @@ def sync_subtitles(video_path,
                 quality_max_offset_seconds = settings.subsync.quality_max_offset_seconds
             if quality_max_framerate_deviation is None:
                 quality_max_framerate_deviation = settings.subsync.quality_max_framerate_deviation
+            if lapse_mode is None:
+                lapse_mode = settings.subsync.lapse_mode
+            if lapse_penalty is None:
+                lapse_penalty = settings.subsync.lapse_penalty
+            if lapse_confidence is None:
+                lapse_confidence = settings.subsync.lapse_confidence
+            if lapse_snap is None:
+                lapse_snap = settings.subsync.lapse_snap
 
             subsync = SubSyncer()
             sync_kwargs = {
@@ -83,12 +96,16 @@ def sync_subtitles(video_path,
                 'quality_min_score': quality_min_score,
                 'quality_max_offset_seconds': quality_max_offset_seconds,
                 'quality_max_framerate_deviation': quality_max_framerate_deviation,
+                'lapse_options': {'mode': lapse_mode, 'penalty': lapse_penalty, 'confidence': lapse_confidence,
+                                  'snap': lapse_snap, 'force': lapse_force},
             }
+            outcome = f"Synced {srt_path}"
             try:
                 subsync.sync(**sync_kwargs)
                 if callback:
                     callback()
-            except Exception:
+            except Exception as e:
+                outcome = f"Sync failed {srt_path}: {e}"
                 logging.exception(f'BAZARR an unhandled exception occurs during the synchronization process for this '
                                   f'subtitle file: {srt_path}')
                 return False
@@ -96,7 +113,7 @@ def sync_subtitles(video_path,
                 return True
             finally:
                 jobs_queue.update_job_progress(job_id=job_id, progress_value="max")
-                jobs_queue.update_job_name(job_id=job_id, new_job_name=f"Synced {srt_path}")
+                jobs_queue.update_job_name(job_id=job_id, new_job_name=outcome)
                 del subsync
                 gc.collect()
         else:

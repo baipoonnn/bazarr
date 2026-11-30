@@ -5,6 +5,7 @@ import {
   Checkbox,
   Divider,
   LoadingOverlay,
+  NumberInput,
   Stack,
   Text,
 } from "@mantine/core";
@@ -16,6 +17,7 @@ import {
   useRefTracksByEpisodeId,
   useRefTracksByMovieId,
   useSubtitleAction,
+  useSystemSettings,
 } from "@/apis/hooks";
 import {
   GroupedSelector,
@@ -25,6 +27,7 @@ import {
 import { useModals, withModal } from "@/modules/modals";
 import { notification } from "@/modules/task";
 import {
+  lapseModeOptions,
   qualityMaxFramerateDeviationOptions,
   qualityMaxOffsetSecondsOptions,
   qualityMinScoreOptions,
@@ -125,7 +128,21 @@ interface FormValues {
   qualityMinScore?: string;
   qualityMaxOffsetSeconds?: string;
   qualityMaxFramerateDev?: string;
+  lapseMode?: string;
+  lapsePenalty?: number | string;
+  lapseConfidence?: number | string;
+  lapseSnap?: string;
+  lapseForce: boolean;
 }
+
+// NumberInput gives "" when cleared; send nothing so the backend uses the setting
+const numberOrUndefined = (v?: number | string) =>
+  typeof v === "number" ? v : undefined;
+
+const onOffOptions = [
+  { label: "On", value: "True" },
+  { label: "Off", value: "False" },
+];
 
 const SyncSubtitleForm: FunctionComponent<Props> = ({
   selections,
@@ -146,14 +163,20 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
 
   const subtitles = useReferencedSubtitles(mediaType, id, subtitlesPath!);
 
+  const subsync = useSystemSettings().data?.subsync;
+  const useLapse = (subsync?.engine ?? "lapse") === "lapse";
+
   const form = useForm<FormValues>({
     initialValues: {
       noFixFramerate: false,
       gss: false,
       hi: fromPython(subtitle.hi),
       forced: fromPython(subtitle.forced),
+      lapseForce: false,
     },
   });
+
+  const lapseMode = form.values.lapseMode ?? subsync?.lapse_mode ?? "auto";
 
   return (
     <form
@@ -170,14 +193,27 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
                 qualityMinScore: parameters.qualityMinScore,
                 qualityMaxOffsetSeconds: parameters.qualityMaxOffsetSeconds,
                 qualityMaxFramerateDev: parameters.qualityMaxFramerateDev,
+                ...(useLapse && {
+                  lapseMode: parameters.lapseMode,
+                  lapsePenalty:
+                    lapseMode === "split"
+                      ? numberOrUndefined(parameters.lapsePenalty)
+                      : undefined,
+                  lapseConfidence: numberOrUndefined(
+                    parameters.lapseConfidence,
+                  ),
+                  lapseSnap: parameters.lapseSnap as PythonBoolean | undefined,
+                  lapseForce: toPython(parameters.lapseForce),
+                }),
               };
               return mutateAsync({ action: "sync", form });
             }),
           );
+          // The sync runs as a background job; its result (or LAPSE's reason for refusing) shows in Jobs
           showNotification(
             notification.info(
-              "Subtitles synced",
-              `${selections.length} subtitle(s) synced successfully`,
+              "Sync started",
+              `${selections.length} subtitle(s) queued, see Jobs for the result`,
             ),
           );
           onSubmit?.();
@@ -209,54 +245,106 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
           options={subtitles}
           {...form.getInputProps("reference")}
         ></GroupedSelector>
-        <Selector
-          clearable
-          label="Max Offset Seconds"
-          options={syncMaxOffsetSecondsOptions}
-          placeholder="Use default from settings"
-          {...form.getInputProps("maxOffsetSeconds")}
-        ></Selector>
-        <Checkbox
-          label="No Fix Framerate"
-          {...form.getInputProps("noFixFramerate")}
-        ></Checkbox>
-        {!form.values.noFixFramerate && (
+        {useLapse && (
           <>
-            <Divider></Divider>
-            <Text size="sm" fw={500}>
-              Quality Checks (Framerate-Fix Mode)
-            </Text>
-            <Text size="xs" c="dimmed">
-              These parameters override the settings when framerate-fixing is
-              enabled. Leave empty to use defaults from settings.
-            </Text>
             <Selector
               clearable
-              label="Minimum Quality Score"
-              options={qualityMinScoreOptions}
-              placeholder="Use default from settings"
-              {...form.getInputProps("qualityMinScore")}
+              label="LAPSE Mode"
+              options={lapseModeOptions}
+              placeholder={`Use default from settings (${subsync?.lapse_mode ?? "auto"})`}
+              {...form.getInputProps("lapseMode")}
             ></Selector>
+            {lapseMode === "split" && (
+              <NumberInput
+                label="Split Penalty"
+                description="The price each cut pays. Higher means fewer cuts."
+                min={1}
+                max={100}
+                placeholder={
+                  subsync?.lapse_penalty
+                    ? `Use default from settings (${subsync.lapse_penalty})`
+                    : "LAPSE picks one from the file size"
+                }
+                {...form.getInputProps("lapsePenalty")}
+              ></NumberInput>
+            )}
+            <NumberInput
+              label="Confidence"
+              description="How far the answer must stand out (sigma) before the subtitle is replaced."
+              min={1}
+              max={100}
+              placeholder={
+                subsync?.lapse_confidence
+                  ? `Use default from settings (${subsync.lapse_confidence})`
+                  : "LAPSE default (8)"
+              }
+              {...form.getInputProps("lapseConfidence")}
+            ></NumberInput>
             <Selector
               clearable
-              label="Quality Max Offset Seconds"
-              options={qualityMaxOffsetSecondsOptions}
-              placeholder="Use default from settings"
-              {...form.getInputProps("qualityMaxOffsetSeconds")}
+              label="Snap To Picture Cuts"
+              options={onOffOptions}
+              placeholder={`Use default from settings (${subsync?.lapse_snap ? "on" : "off"})`}
+              {...form.getInputProps("lapseSnap")}
             ></Selector>
-            <Selector
-              clearable
-              label="Max Framerate Deviation"
-              options={qualityMaxFramerateDeviationOptions}
-              placeholder="Use default from settings"
-              {...form.getInputProps("qualityMaxFramerateDev")}
-            ></Selector>
+            <Checkbox
+              label="Write the result even when LAPSE is not sure"
+              {...form.getInputProps("lapseForce", { type: "checkbox" })}
+            ></Checkbox>
           </>
         )}
-        <Checkbox
-          label="Golden-Section Search"
-          {...form.getInputProps("gss")}
-        ></Checkbox>
+        {!useLapse && (
+          <>
+            <Selector
+              clearable
+              label="Max Offset Seconds"
+              options={syncMaxOffsetSecondsOptions}
+              placeholder="Use default from settings"
+              {...form.getInputProps("maxOffsetSeconds")}
+            ></Selector>
+            <Checkbox
+              label="No Fix Framerate"
+              {...form.getInputProps("noFixFramerate")}
+            ></Checkbox>
+            {!form.values.noFixFramerate && (
+              <>
+                <Divider></Divider>
+                <Text size="sm" fw={500}>
+                  Quality Checks (Framerate-Fix Mode)
+                </Text>
+                <Text size="xs" c="dimmed">
+                  These parameters override the settings when framerate-fixing
+                  is enabled. Leave empty to use defaults from settings.
+                </Text>
+                <Selector
+                  clearable
+                  label="Minimum Quality Score"
+                  options={qualityMinScoreOptions}
+                  placeholder="Use default from settings"
+                  {...form.getInputProps("qualityMinScore")}
+                ></Selector>
+                <Selector
+                  clearable
+                  label="Quality Max Offset Seconds"
+                  options={qualityMaxOffsetSecondsOptions}
+                  placeholder="Use default from settings"
+                  {...form.getInputProps("qualityMaxOffsetSeconds")}
+                ></Selector>
+                <Selector
+                  clearable
+                  label="Max Framerate Deviation"
+                  options={qualityMaxFramerateDeviationOptions}
+                  placeholder="Use default from settings"
+                  {...form.getInputProps("qualityMaxFramerateDev")}
+                ></Selector>
+              </>
+            )}
+            <Checkbox
+              label="Golden-Section Search"
+              {...form.getInputProps("gss")}
+            ></Checkbox>
+          </>
+        )}
         <Divider></Divider>
         <Button type="submit" loading={isPending}>
           Sync

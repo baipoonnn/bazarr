@@ -107,6 +107,17 @@ class Subtitles(Resource):
                                       help='Maximum offset in seconds for quality checks')
     patch_request_parser.add_argument('quality_max_framerate_deviation', type=str, required=False,
                                       help='Maximum framerate deviation (0.0-1.0)')
+    patch_request_parser.add_argument('lapse_mode', type=str, required=False,
+                                      choices=('auto', 'nosplit', 'ols', 'split'),
+                                      help='LAPSE mode from ["auto", "nosplit", "ols", "split"]')
+    patch_request_parser.add_argument('lapse_penalty', type=int, required=False,
+                                      help='LAPSE split penalty, split mode only (0 = LAPSE default)')
+    patch_request_parser.add_argument('lapse_confidence', type=int, required=False,
+                                      help='LAPSE sigma needed to accept a result (0 = LAPSE default, 8)')
+    patch_request_parser.add_argument('lapse_snap', type=str, required=False,
+                                      help='LAPSE snap cues to picture cuts from ["True", "False"]')
+    patch_request_parser.add_argument('lapse_force', type=str, required=False,
+                                      help='LAPSE write the result even when unsure from ["True", "False"]')
     patch_request_parser.add_argument('subtitles_id', type=int, required=False,
                                       help='Subtitles database ID (required for the "extract" action)')
 
@@ -189,6 +200,12 @@ class Subtitles(Resource):
                                args.get('quality_max_offset_seconds') not in empty_values else None,
                                quality_max_framerate_deviation=args.get('quality_max_framerate_deviation') if
                                args.get('quality_max_framerate_deviation') not in empty_values else None,
+                               lapse_mode=args.get('lapse_mode') or None,
+                               lapse_penalty=args.get('lapse_penalty'),
+                               lapse_confidence=args.get('lapse_confidence'),
+                               lapse_snap=None if args.get('lapse_snap') in empty_values else
+                               args.get('lapse_snap') == 'True',
+                               lapse_force=args.get('lapse_force') == 'True',
                                sonarr_series_id=metadata.sonarrSeriesId if media_type == "episode" else None,
                                sonarr_episode_id=id if media_type == "episode" else None,
                                radarr_id=id if media_type == "movie" else None,

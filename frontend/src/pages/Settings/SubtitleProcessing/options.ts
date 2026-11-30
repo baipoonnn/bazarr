@@ -207,3 +207,15 @@ export const qualityMaxFramerateDeviationOptions: SelectorOption<number>[] = [
     value: 0.3,
   },
 ];
+
+export const syncEngineOptions: SelectorOption<string>[] = [
+  { label: "LAPSE (handles cuts, drift and shifts)", value: "lapse" },
+  { label: "FFsubsync (one offset and one stretch)", value: "ffsubsync" },
+];
+
+export const lapseModeOptions: SelectorOption<string>[] = [
+  { label: "Auto: work out shift, drift or cuts", value: "auto" },
+  { label: "No split: one offset for the whole file", value: "nosplit" },
+  { label: "OLS: one offset and a stretch (frame rate drift)", value: "ols" },
+  { label: "Split: parts with their own offsets", value: "split" },
+];

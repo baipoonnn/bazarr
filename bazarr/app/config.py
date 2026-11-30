@@ -460,6 +460,14 @@ validators = [
               is_in=[5, 10, 15, 20, 30, 45, 60]),
     Validator('subsync.quality_max_framerate_deviation', must_exist=True, default=0.1, is_type_of=(int, float),
               is_in=[0.05, 0.1, 0.15, 0.2, 0.3]),
+    # LAPSE engine (fork). penalty/confidence 0 = LAPSE's own default; empty path = `lapse` on PATH
+    Validator('subsync.engine', must_exist=True, default='lapse', is_type_of=str, is_in=['ffsubsync', 'lapse']),
+    Validator('subsync.lapse_path', must_exist=True, default='', is_type_of=str, cast=str),
+    Validator('subsync.lapse_mode', must_exist=True, default='auto', is_type_of=str,
+              is_in=['auto', 'nosplit', 'ols', 'split']),
+    Validator('subsync.lapse_penalty', must_exist=True, default=0, is_type_of=int, gte=0, lte=100),
+    Validator('subsync.lapse_confidence', must_exist=True, default=0, is_type_of=int, gte=0, lte=100),
+    Validator('subsync.lapse_snap', must_exist=True, default=False, is_type_of=bool),
 
     # postgresql section
     Validator('postgresql.enabled', must_exist=True, default=False, is_type_of=bool),
